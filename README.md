@@ -1,4 +1,4 @@
-# Barrett e-collar press logger: hosted mirror
+# E-collar remote button press logger: hosted mirror
 
 Read-only, always-on copy of the press logger dashboard. A Raspberry Pi with a USB radio listens to the SportDOG remote and logs every press. It only listens and never transmits.
 
