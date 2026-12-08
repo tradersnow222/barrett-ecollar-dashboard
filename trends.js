@@ -47,7 +47,7 @@ const BUTTONS=["smooth","bumpy","side","vt"];
 const INT=["Puppy","Regular","Stubborn"];
 const TRAINERS=["Matt","E"];
 function bucket(b,l){if(b==="vibrate"||b==="vt")return "vt";if(String(l)==="VT"&&b&&b!=="unknown"&&b!=="unmapped")return "vt";return (b==="smooth"||b==="bumpy"||b==="side")?b:"unknown"}
-function tname(t){t=String(t||"").trim().toLowerCase();if(t===("E"+"lisa").toLowerCase()||t==="e")t="e";return TRAINERS.find(x=>x.toLowerCase()===t)||"Unknown trainer"}
+function tname(t){t=String(t||"").trim().toLowerCase();if(t==="matt")return "Matt";if(!t||t==="unknown"||t==="unknown trainer")return "Unknown trainer";return "E"}
 function mname(m){m=String(m||"").trim().toLowerCase();return INT.find(x=>x.toLowerCase()===m)||""}
 function ptToday(){try{return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())}catch(e){return ""}}
 // counted presses (no unknowns, no calibration), normalized, time ordered, with rapid-repeat bursts marked within the given list

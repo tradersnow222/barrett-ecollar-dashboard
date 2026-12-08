@@ -9,8 +9,17 @@
 <link rel="stylesheet" href="assets/theme.css">
 <script>/* dark is the default; light only if chosen before with the theme button */
 try{if(localStorage.getItem("ecl_theme")==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}
-/* private control key: read once from the URL, keep for this browser tab, then remove it from the address bar */
-window.ECLKEY="";try{const u=new URL(location.href),k=u.searchParams.get("key");if(k){sessionStorage.setItem("ecl_key",k);u.searchParams.delete("key");history.replaceState(null,"",u.pathname+u.search+u.hash)}window.ECLKEY=sessionStorage.getItem("ecl_key")||""}catch(e){}
+/* Private key and optional Pi base: read once from the URL, keep for this browser tab, then remove them from the address bar.
+   The published page never reads a live address from data.json. */
+window.ECLKEY="";window.ECLPI="";
+try{
+  const u=new URL(location.href),k=u.searchParams.get("key"),pi=u.searchParams.get("pi");
+  if(k){sessionStorage.setItem("ecl_key",k);u.searchParams.delete("key")}
+  if(pi){sessionStorage.setItem("ecl_pi",pi);u.searchParams.delete("pi")}
+  if(k||pi)history.replaceState(null,"",u.pathname+u.search+u.hash);
+  window.ECLKEY=sessionStorage.getItem("ecl_key")||"";
+  window.ECLPI=sessionStorage.getItem("ecl_pi")||"";
+}catch(e){}
 </script>
 <style>
 /* hosted-page only */
@@ -25,7 +34,7 @@ window.ECLKEY="";try{const u=new URL(location.href),k=u.searchParams.get("key");
     <h1>E-collar remote button press logger</h1>
     <span class="toptools"><button type="button" class="iconbtn" id="themeBtn" aria-pressed="false">Light theme</button></span>
   </div>
-  <p class="sub">Raspberry Pi radio that logs every SportDOG remote press. Listen-only.</p>
+  <p class="sub">Raspberry Pi radio that logs every e-collar remote press. Listen-only.</p>
   <p class="credit">Built by Matt Snow &middot; <a href="https://github.com/tradersnow222/barrett-ecollar-dashboard" rel="noopener">Source code</a></p>
   <div class="kpis" aria-label="Key numbers">
     <div class="kpi" id="kToday"><div class="k">Presses today</div><div class="v" id="kTodayV">0</div><div class="s" id="kTodayS">&nbsp;</div></div>
@@ -127,19 +136,18 @@ if(!(window.ECLKEY||"")){document.querySelectorAll(".ctl-set").forEach(e=>e.remo
     <p class="note" id="healthHint"></p>
     <div id="healthSec"></div>
   </details>
-  <p class="note"><a id="dlSheet" href="barrett-log.xlsx" download hidden title="All data in one file: Presses, System health, Summary, Sync and status">Download spreadsheet</a> <span id="dlSheetNote"></span></p>
 </section>
 </div>
 
 <details class="how" id="how">
   <summary>How it works</summary>
   <ul class="about">
-    <li>A Raspberry Pi with a USB radio listens to the SportDOG remote and logs every press. It only listens and never transmits.</li>
+    <li>A Raspberry Pi with a USB radio listens to the e-collar remote and logs every press. It only listens and never transmits.</li>
     <li>Presses are low-level cues, roughly a tap on the shoulder, and many are single cues.</li>
     <li>The project measures <b>quick repeats</b> (2 or more presses, each within 3 s of the one before) to help make training more consistent.</li>
     <li>The trainer name (Matt or E) comes from a manual switch set before training. It is not detected from the press.</li>
     <li>Dec 7, day one, is setup and testing data.</li>
-    <li>While the Pi has internet (home Wi-Fi or a phone hotspot) this page talks to it directly and updates every second. When it does not, the page shows the last synced data.</li>
+    <li>This public page shows the last synced data. It does not publish a live address for the Pi.</li>
   </ul>
   <div class="legendbox"><dl>
     <dt><span class="sw" style="--c:var(--smooth)"></span>Smooth</dt><dd>The Smooth button on the remote.</dd>
@@ -159,25 +167,22 @@ if(!(window.ECLKEY||"")){document.querySelectorAll(".ctl-set").forEach(e=>e.remo
 <script src="live.js"></script>
 <script>
 "use strict";
-// Hosted Barrett dashboard. Two data sources:
-//  1. data.json on this site: full history, pushed by the Pi every 90 s (backup when the Pi is unreachable)
-//  2. the Pi itself, in real time, through its Cloudflare quick tunnel (URL published in data.json):
-//     GET <tunnel>/api/live polled every second, POST <tunnel>/api/trainer for the Matt/E switch.
+// Hosted Barrett dashboard. History is data.json on this site.
+// Live reads and trainer/mode writes go only to a base URL kept in this browser tab (ECLPI).
+// The published files do not contain that address, and this script never reads one from data.json.
 const $=s=>document.querySelector(s);
 // colors come from assets/theme.css (Okabe-Ito trainers and buttons, ColorBrewer Purples for modes, grey for unknown)
 const col=n=>(window.ECLTrends?ECLTrends.color(n):"#888");
 const COLORS={get smooth(){return col("smooth")},get bumpy(){return col("bumpy")},get side(){return col("side")},get vt(){return col("vt")},get unknown(){return col("unknown")}};
-// public display name of the second trainer is "E"; the stored value and the API are unchanged
-function dispT(t){t=String(t||"");return t.trim().toLowerCase()===("E"+"lisa").toLowerCase()?"E":t}
-function storedT(t){return t==="E"?(("E"+"lisa")):t}
+// Public label for the second trainer is "E". Any other non-Matt label is shown as "E" so a stored first name is not rendered.
+function dispT(t){t=String(t||"").trim();if(!t)return "";return t.toLowerCase()==="matt"?"Matt":"E"}
 const TRAINERS=["Matt","E"], MODES=["Puppy","Regular","Stubborn"];
 const ICOLORS={get Puppy(){return col("puppy")},get Regular(){return col("regular")},get Stubborn(){return col("stubborn")},get "Not recorded"(){return col("unknown")}};
 const MODEVAR={Puppy:"var(--puppy)",Regular:"var(--regular)",Stubborn:"var(--stubborn)"};
 let FILTER="all";
 const POLL_MS=1000, BURST_GAP_S=3;
 let MIRROR=null, lastMirror=0;
-// FULL: every CSV row read straight from the Pi through the tunnel (GET /api/presses), so the hosted page has the
-// whole history even when the mirror sync is stuck. Refreshed every 60 s while live.
+// FULL: presses from a locally configured base (GET /api/presses), refreshed every 60 s while that base is live.
 const FULL={presses:[],at:0};
 const LIVE={url:"",seq:0,fails:99,lastOk:0,rtt:null,trainer:"",mode:"",logger:null,presses:new Map(),busy:false};
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -188,7 +193,7 @@ setInterval(()=>{$("#cPT b").textContent=ptClock()},500);
 function ago(ms){const s=Math.max(0,Math.round(ms/1000));if(s<90)return s+" s ago";const m=Math.round(s/60);if(m<90)return m+" min ago";const h=Math.round(m/60);if(h<36)return h+" h ago";return Math.round(h/24)+" days ago"}
 function bucket(b,l){if(b==="vibrate"||b==="vt")return "vt";if(String(l)==="VT"&&b&&b!=="unknown"&&b!=="unmapped")return "vt";return (b==="smooth"||b==="bumpy"||b==="side")?b:"unknown"}
 function combo(b,l){if(b==="vt")return "Vibrate";const lv=String(l==null?"":l).trim();return b[0].toUpperCase()+b.slice(1)+(lv?" "+lv:"")}
-function trainerName(t){t=String(t||"").trim().toLowerCase();if(t===("E"+"lisa").toLowerCase()||t==="e")t="e";return TRAINERS.find(x=>x.toLowerCase()===t)||"Unknown trainer"}
+function trainerName(t){t=String(t||"").trim().toLowerCase();if(t==="matt")return "Matt";if(!t||t==="unknown"||t==="unknown trainer")return "Unknown trainer";return "E"}
 function modeName(m){m=String(m||"").trim().toLowerCase();return MODES.find(x=>x.toLowerCase()===m)||""}
 function norm(ts,button,level,dur,trainer,intensity){
   const b=bucket(button,level), t=Date.parse(ts);
@@ -314,7 +319,7 @@ document.querySelectorAll(".tbtn").forEach(b=>b.addEventListener("click",async()
   const t0=performance.now();
   try{
     const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),8000);
-    const r=await fetch(LIVE.url+"/api/trainer",{method:"POST",headers:postHeaders(),body:JSON.stringify({trainer:storedT(name)}),signal:ctl.signal,cache:"no-store"});
+    const r=await fetch(LIVE.url+"/api/trainer",{method:"POST",headers:postHeaders(),body:JSON.stringify({trainer:name}),signal:ctl.signal,cache:"no-store"});
     clearTimeout(to); const j=await r.json();
     if(r.ok&&j.ok){LIVE.trainer=dispT(j.trainer);msg.textContent="Saved: "+dispT(j.trainer)+" is training ("+Math.round(performance.now()-t0)+" ms).";}
     else msg.textContent="Not saved: "+(j.reason||r.status);
@@ -416,13 +421,18 @@ let rT=null;window.addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout
 setInterval(renderStatus,1000);
 
 // ---------- data loading ----------
+// http(s) origin typed into this tab only. Never taken from the published JSON.
+function localBase(){
+  const raw=String(window.ECLPI||"").trim(); if(!raw)return "";
+  try{const x=new URL(raw);if(x.protocol!=="https:"&&x.protocol!=="http:")return "";return x.origin}catch(e){return ""}
+}
 async function loadMirror(){
   try{
     const r=await fetch("data.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok)throw new Error(r.status);
     MIRROR=await r.json(); lastMirror=Date.now();
-    const u=(MIRROR.status&&MIRROR.status.tunnel_url)||"";
-    if(u&&u!==LIVE.url){LIVE.url=u;LIVE.seq=0;LIVE.fails=0;LIVE.presses.clear();}
-    if(!u&&LIVE.url&&!isLive()){LIVE.url="";}
+    if(MIRROR&&MIRROR.status){delete MIRROR.status.tunnel_url;delete MIRROR.status.tunnel_since}
+    const u=localBase();
+    if(u!==LIVE.url){LIVE.url=u;LIVE.seq=0;LIVE.fails=u?0:99;LIVE.presses.clear();}
     renderAll();
   }catch(e){renderStatus();}
 }
@@ -468,18 +478,9 @@ async function loadHealth(){
 }
 loadMirror().then(()=>{poll();setTimeout(loadHealth,1500)});
 setInterval(loadHealth,60000);
-// history refresh: every 60 s while live (trends already include live presses), every 10 s while offline (finds a new tunnel URL)
+// history refresh: every 60 s while a local base is live, every 10 s while offline
 setInterval(()=>{if(!isLive()||Date.now()-lastMirror>60000)loadMirror()},10000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadMirror();}});
-// spreadsheet link: shown only once the Pi has published barrett-log.xlsx to this site
-async function checkSheet(){
-  try{const r=await fetch("barrett-log.xlsx",{method:"HEAD",cache:"no-store"});const ok=r.ok;
-    $("#dlSheet").hidden=!ok;
-    const lm=r.headers.get("last-modified");
-    $("#dlSheetNote").textContent=ok&&lm?"updated "+new Date(lm).toLocaleString("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" PT":"";
-  }catch(e){$("#dlSheet").hidden=true}
-}
-checkSheet(); setInterval(checkSheet,300000);
 </script>
 <script>
 // ---------- v2: Live / History tabs, theme button, view-only public mode, live monitor ----------
@@ -507,7 +508,7 @@ tb.addEventListener("click",()=>{const light=document.documentElement.getAttribu
 themeLabel();
 // public view: health collapsed behind a toggle; with the key it starts open
 const hd=document.getElementById("healthDetails");if(hd)hd.open=!!KEY;
-// live monitor: polls the small /api/levels endpoint through the tunnel
+// live monitor: polls /api/levels only when this tab has a local base URL
 let MON=null,monSeen=new Set();
 function monSync(){
   if(!window.ECLLive)return;

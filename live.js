@@ -1,10 +1,10 @@
 // Live signal monitor, shared by the home page (Pi) and the hosted page.
-//   const M = ECLLive.mount(element, {source:"sse" | "poll", base:"" | tunnelUrl})
+//   const M = ECLLive.mount(element, {source:"sse" | "poll", base:"" | null})
 //   M.addLevels([[t,db],...])  M.press(p)  M.setSource(kind, base)
 // Draws a lab-notebook strip chart: the signal level at 27.145 MHz over the last 60 s, a dashed noise floor,
 // and a marker for every press (color and shape by button). The y range follows the data. Plain canvas, no libraries, no glow.
-// sse: EventSource <base>/events (home network). poll: GET <base>/api/levels?since=t every 700 ms
-// (the Cloudflare quick tunnel does not stream SSE, so the public page uses polling).
+// sse: EventSource <base>/events (home network). poll: GET <base>/api/levels?since=t every 700 ms.
+// The public page polls only when this tab has a local base URL. No address is published.
 (function(){
 "use strict";
 const CSS=`
@@ -46,7 +46,7 @@ function mount(el,opts){
     <div class="lm-leg"><span class="circle" style="--c:var(--smooth)">Smooth</span><span class="diamond" style="--c:var(--bumpy)">Bumpy</span><span style="--c:var(--side)">Side</span><span class="tri" style="--c:var(--vt)">V/T</span><span class="dash" style="--c:var(--warn)">Noise floor</span></div>
   </div>`;
   const cv=el.querySelector("canvas"),cx=cv.getContext("2d"),note=el.querySelector('[data-r="note"]');
-  let pts=[],marks=[],floor=null,offset=0,lastData=0,src=null,es=null,pollT=null,since=0,mode=opts.source||"sse",base=opts.base||"";
+  let pts=[],marks=[],floor=null,offset=0,lastData=0,src=null,es=null,pollT=null,since=0,mode=opts.source||"sse",base=opts.base||null;
   let lo=-40,hi=-20,lastT=0,noteTxt="";
   function addLevels(arr){
     for(const p of arr||[]){const t=Array.isArray(p)?p[0]:p.t,d=Array.isArray(p)?p[1]:p.db;if(t==null||d==null)continue;pts.push({t:t,db:d});if(t>since)since=t}
@@ -129,15 +129,15 @@ function mount(el,opts){
   async function pollOnce(){
     let wait=700;
     try{
-      if(base==null)throw new Error("no link");
-      const r=await fetch((base||"")+"/api/levels?since="+since,{cache:"no-store"});if(!r.ok)throw new Error(r.status);
+      if(!base)throw new Error("no link");
+      const r=await fetch(base+"/api/levels?since="+since,{cache:"no-store"});if(!r.ok)throw new Error(r.status);
       const j=await r.json();offset=(j.now||Date.now()/1000)-Date.now()/1000;
       addLevels(j.levels||[]);setFloor(j.floor);
       if(opts.onPoll)opts.onPoll(j);
     }catch(e){wait=3000;if(opts.onError)opts.onError(e)}
     pollT=setTimeout(pollOnce,wait);
   }
-  function start(){stopSources();if(mode==="sse")startSSE();else if(mode==="poll"&&base!=null)pollOnce()}
+  function start(){stopSources();if(mode==="sse"&&base)startSSE();else if(mode==="poll"&&base)pollOnce()}
   start();
   return {addLevels,press,setFloor,
     setSource(kind,b){if(kind===mode&&b===base)return;mode=kind;base=b;pts=[];since=0;start()},
