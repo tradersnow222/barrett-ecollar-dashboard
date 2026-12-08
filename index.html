@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>E-collar remote button press logger</title>
+<link rel="preload" href="assets/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/theme.css">
+<script>/* dark is the default; light only if chosen before with the theme button */
+try{if(localStorage.getItem("ecl_theme")==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}
+/* private control key: read once from the URL, keep for this browser tab, then remove it from the address bar */
+window.ECLKEY="";try{const u=new URL(location.href),k=u.searchParams.get("key");if(k){sessionStorage.setItem("ecl_key",k);u.searchParams.delete("key");history.replaceState(null,"",u.pathname+u.search+u.hash)}window.ECLKEY=sessionStorage.getItem("ecl_key")||""}catch(e){}
+</script>
+<style>
+/* hosted-page only */
+.vsint button[data-f="Puppy"]{--c:var(--puppy)} .vsint button[data-f="Regular"]{--c:var(--regular)} .vsint button[data-f="Stubborn"]{--c:var(--stubborn)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<!-- header: title, one subtitle line, KPI row; tabs below -->
+<header class="topbar hero">
+  <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
+    <h1>E-collar remote button press logger</h1>
+    <span class="toptools"><button type="button" class="iconbtn" id="themeBtn" aria-pressed="false">Light theme</button></span>
+  </div>
+  <p class="sub">Raspberry Pi radio that logs every SportDOG remote press. Listen-only.</p>
+  <p class="credit">Built by Matt Snow &middot; <a href="https://github.com/tradersnow222/barrett-ecollar-dashboard" rel="noopener">Source code</a></p>
+  <div class="kpis" aria-label="Key numbers">
+    <div class="kpi" id="kToday"><div class="k">Presses today</div><div class="v" id="kTodayV">0</div><div class="s" id="kTodayS">&nbsp;</div></div>
+    <div class="kpi" id="kBurst" title="Quick repeats: 2 or more presses, each within 3 s of the one before."><div class="k">Quick repeats</div><div class="v" id="kBurstV">-</div><div class="s" id="kBurstS">&nbsp;</div></div>
+    <div class="kpi" id="kWho" title="Trainer comes from a manual switch set before training. Collar mode is the setting for new presses."><div class="k">Trainer / mode</div><div class="v" id="kWhoV">-</div><div class="s" id="kWhoS">&nbsp;</div></div>
+    <div class="kpi status" id="piStatus" role="status"><div class="k">Status<span class="clk" id="cPT"><b>--:--:--</b> PT</span></div><div class="v"><i></i><span id="piWord">Checking</span></div><div class="s" id="piSub">Looking for the Pi</div></div>
+  </div>
+</header>
+<nav class="pagetabs" aria-label="Pages"><a href="#live" data-tab="live" aria-current="page">Live</a><a href="#history" data-tab="history">History</a></nav>
+
+<div data-page="live">
+<!-- LIVE: signal monitor, the controls (only with the private key), today's numbers, feed -->
+<section class="sec" id="secMonitor" aria-label="Live signal monitor">
+  <div id="liveMon"></div>
+</section>
+
+<section class="sec" id="controlsSec" aria-label="Trainer and collar mode">
+  <div class="controls">
+    <div class="ctl ctl-set" id="trainerBar">
+      <p class="lab">Who is training: <b id="trainerNow" class="none">not set</b></p>
+      <div class="seg" role="group" aria-label="Who is training">
+        <button type="button" class="tbtn" data-trainer="Matt" aria-pressed="false" disabled>Matt</button>
+        <button type="button" class="tbtn" data-trainer="E" aria-pressed="false" disabled>E</button>
+      </div>
+      <p class="help">Sets the trainer saved with new presses on the Pi.</p>
+      <p class="msg" id="trainerMsg"></p>
+    </div>
+    <div class="ctl ctl-set" id="modeBar">
+      <p class="lab">Collar mode for new presses: <b id="modeNow" class="mode">-</b></p>
+      <div class="seg" role="group" aria-label="Collar mode for new presses">
+        <button type="button" class="mbtn" data-mode="Puppy" aria-pressed="false" disabled>Puppy<small>low</small></button>
+        <button type="button" class="mbtn" data-mode="Regular" aria-pressed="false" disabled>Regular<small>medium</small></button>
+        <button type="button" class="mbtn" data-mode="Stubborn" aria-pressed="false" disabled>Stubborn<small>high</small></button>
+      </div>
+      <p class="help">Sets the collar mode saved with new presses on the Pi.</p>
+      <p class="msg" id="modeMsg"></p>
+    </div>
+  </div>
+</section>
+<script>
+// view-only public page: without the private key the switches are removed from the page before any data arrives
+if(!(window.ECLKEY||"")){document.querySelectorAll(".ctl-set").forEach(e=>e.remove());const cs=document.getElementById("controlsSec");if(cs)cs.remove();}
+</script>
+
+<section class="sec" id="secToday" aria-labelledby="hToday">
+  <h2 id="hToday">Today<span data-modelabel></span></h2>
+  <div class="figs two">
+    <div class="fig matt"><div class="v" id="fMatt">0</div><div class="k"><span class="sw" style="--c:var(--matt)"></span>Matt</div></div>
+    <div class="fig te"><div class="v" id="fTe">0</div><div class="k"><span class="sw" style="--c:var(--te)"></span>E</div></div>
+  </div>
+  <table class="btab" aria-label="Presses by button">
+    <thead><tr><th>Button</th><th data-col="today">Today</th><th data-col="all">All time</th></tr></thead>
+    <tbody>
+      <tr id="t-smooth"><td><span class="sw" style="--c:var(--smooth)"></span>Smooth</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
+      <tr id="t-bumpy"><td><span class="sw" style="--c:var(--bumpy)"></span>Bumpy</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
+      <tr id="t-side"><td><span class="sw" style="--c:var(--side)"></span>Side</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
+      <tr id="t-vt"><td><span class="sw" style="--c:var(--vt)"></span>V/T</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
+    </tbody>
+  </table>
+  <p class="note" id="todayNote"></p>
+</section>
+
+<section class="sec" aria-labelledby="hFeed">
+  <h2 id="hFeed" title="Newest first. Each row shows the trainer and the collar mode.">Recent presses<span data-modelabel></span></h2>
+  <ul id="feed"></ul>
+  <div class="empty" id="empty">No presses synced yet.</div>
+</section>
+</div>
+
+<div data-page="history">
+<div class="filterrow" id="modeFilterBar">
+  <span class="lab" title="Filter every chart and number by the collar mode saved with each press">Collar mode</span>
+  <div class="seg small tr-tabs int vsint" role="group" aria-label="Filter by collar mode"><button type="button" data-f="all" class="on">All</button><button type="button" data-f="Puppy"><span class="sw" style="--c:var(--puppy)"></span>Puppy</button><button type="button" data-f="Regular"><span class="sw" style="--c:var(--regular)"></span>Regular</button><button type="button" data-f="Stubborn"><span class="sw" style="--c:var(--stubborn)"></span>Stubborn</button><button type="button" data-f="" hidden>Not recorded</button></div>
+</div>
+
+<section class="sec" aria-labelledby="hTrends">
+  <h2 id="hTrends" title="Matt in blue, E in orange.">Trends<span data-modelabel></span></h2>
+  <div id="trendSec"></div>
+</section>
+
+<section class="sec" aria-labelledby="hVs">
+  <h2 id="hVs" title="Button and dial level, most pressed first.">Matt vs E<span data-modelabel></span></h2>
+  <div class="vsgrid" id="vsGrid"></div>
+  <div class="vsnote" id="vsNote"></div>
+  <div class="grid2">
+    <div class="chart"><h3 id="mixTitle">Button and level mix</h3><span class="unit" id="mixUnit"></span><div id="mixBars"></div></div>
+    <div class="chart"><h3 id="intenTitle">Presses per mode</h3><span class="unit" id="intenUnit"></span><div id="intenBars"></div></div>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="hUnk">
+  <h2 id="hUnk" title="Radio signals the logger heard but could not match to a button. Logged, never counted.">Unknown frames<span data-modelabel></span></h2>
+  <div class="unkline"><span class="v" id="t-unknown"><span class="n">0</span></span><span class="take" id="unkTake"></span></div>
+</section>
+
+<section class="sec" aria-label="System and radio health">
+  <details class="health" id="healthDetails">
+    <summary>System and radio health</summary>
+    <p class="note" id="healthHint"></p>
+    <div id="healthSec"></div>
+  </details>
+  <p class="note"><a id="dlSheet" href="barrett-log.xlsx" download hidden title="All data in one file: Presses, System health, Summary, Sync and status">Download spreadsheet</a> <span id="dlSheetNote"></span></p>
+</section>
+</div>
+
+<details class="how" id="how">
+  <summary>How it works</summary>
+  <ul class="about">
+    <li>A Raspberry Pi with a USB radio listens to the SportDOG remote and logs every press. It only listens and never transmits.</li>
+    <li>Presses are low-level cues, roughly a tap on the shoulder, and many are single cues.</li>
+    <li>The project measures <b>quick repeats</b> (2 or more presses, each within 3 s of the one before) to help make training more consistent.</li>
+    <li>The trainer name (Matt or E) comes from a manual switch set before training. It is not detected from the press.</li>
+    <li>Dec 7, day one, is setup and testing data.</li>
+    <li>While the Pi has internet (home Wi-Fi or a phone hotspot) this page talks to it directly and updates every second. When it does not, the page shows the last synced data.</li>
+  </ul>
+  <div class="legendbox"><dl>
+    <dt><span class="sw" style="--c:var(--smooth)"></span>Smooth</dt><dd>The Smooth button on the remote.</dd>
+    <dt><span class="sw" style="--c:var(--bumpy)"></span>Bumpy</dt><dd>The Bumpy button on the remote.</dd>
+    <dt><span class="sw" style="--c:var(--side)"></span>Side</dt><dd>The Side button on the remote.</dd>
+    <dt><span class="sw" style="--c:var(--vt)"></span>V/T</dt><dd>The vibrate/tone button. It sends one signal whatever is selected, so it has no dial level.</dd>
+    <dt>Dial level</dt><dd>The number on the remote's dial (1 to 7) when the button was pressed.</dd>
+    <dt><span class="sw" style="--c:var(--unknown)"></span>Unknown frame</dt><dd>A radio signal the logger heard but could not match to a button. Logged, never counted.</dd>
+    <dt>Quick-repeat burst</dt><dd>2 or more counted presses, each within 3 s of the one before.</dd>
+    <dt>Collar mode</dt><dd>Puppy, Regular or Stubborn: the intensity range set on the dashboard when the press was logged.</dd>
+  </dl></div>
+</details>
+<footer class="foot">Times are Pacific.</footer>
+</div>
+<script src="health.js"></script>
+<script src="trends.js"></script>
+<script src="live.js"></script>
+<script>
+"use strict";
+// Hosted Barrett dashboard. Two data sources:
+//  1. data.json on this site: full history, pushed by the Pi every 90 s (backup when the Pi is unreachable)
+//  2. the Pi itself, in real time, through its Cloudflare quick tunnel (URL published in data.json):
+//     GET <tunnel>/api/live polled every second, POST <tunnel>/api/trainer for the Matt/E switch.
+const $=s=>document.querySelector(s);
+// colors come from assets/theme.css (Okabe-Ito trainers and buttons, ColorBrewer Purples for modes, grey for unknown)
+const col=n=>(window.ECLTrends?ECLTrends.color(n):"#888");
+const COLORS={get smooth(){return col("smooth")},get bumpy(){return col("bumpy")},get side(){return col("side")},get vt(){return col("vt")},get unknown(){return col("unknown")}};
+// public display name of the second trainer is "E"; the stored value and the API are unchanged
+function dispT(t){t=String(t||"");return t.trim().toLowerCase()===("E"+"lisa").toLowerCase()?"E":t}
+function storedT(t){return t==="E"?(("E"+"lisa")):t}
+const TRAINERS=["Matt","E"], MODES=["Puppy","Regular","Stubborn"];
+const ICOLORS={get Puppy(){return col("puppy")},get Regular(){return col("regular")},get Stubborn(){return col("stubborn")},get "Not recorded"(){return col("unknown")}};
+const MODEVAR={Puppy:"var(--puppy)",Regular:"var(--regular)",Stubborn:"var(--stubborn)"};
+let FILTER="all";
+const POLL_MS=1000, BURST_GAP_S=3;
+let MIRROR=null, lastMirror=0;
+// FULL: every CSV row read straight from the Pi through the tunnel (GET /api/presses), so the hosted page has the
+// whole history even when the mirror sync is stuck. Refreshed every 60 s while live.
+const FULL={presses:[],at:0};
+const LIVE={url:"",seq:0,fails:99,lastOk:0,rtt:null,trainer:"",mode:"",logger:null,presses:new Map(),busy:false};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+const fmtPT=(ms,opt)=>new Intl.DateTimeFormat("en-US",Object.assign({timeZone:"America/Los_Angeles"},opt)).format(new Date(ms));
+function ptClock(){try{return fmtPT(Date.now(),{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false})}catch(e){return ""}}
+function ptToday(){try{return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())}catch(e){return ""}}
+setInterval(()=>{$("#cPT b").textContent=ptClock()},500);
+function ago(ms){const s=Math.max(0,Math.round(ms/1000));if(s<90)return s+" s ago";const m=Math.round(s/60);if(m<90)return m+" min ago";const h=Math.round(m/60);if(h<36)return h+" h ago";return Math.round(h/24)+" days ago"}
+function bucket(b,l){if(b==="vibrate"||b==="vt")return "vt";if(String(l)==="VT"&&b&&b!=="unknown"&&b!=="unmapped")return "vt";return (b==="smooth"||b==="bumpy"||b==="side")?b:"unknown"}
+function combo(b,l){if(b==="vt")return "Vibrate";const lv=String(l==null?"":l).trim();return b[0].toUpperCase()+b.slice(1)+(lv?" "+lv:"")}
+function trainerName(t){t=String(t||"").trim().toLowerCase();if(t===("E"+"lisa").toLowerCase()||t==="e")t="e";return TRAINERS.find(x=>x.toLowerCase()===t)||"Unknown trainer"}
+function modeName(m){m=String(m||"").trim().toLowerCase();return MODES.find(x=>x.toLowerCase()===m)||""}
+function norm(ts,button,level,dur,trainer,intensity){
+  const b=bucket(button,level), t=Date.parse(ts);
+  return {ts:ts,intensity:modeName(intensity),t_ms:isNaN(t)?null:t,day:ts.slice(0,10),hour:parseInt(ts.slice(11,13),10),b:b,unknown:b==="unknown",
+    level:b==="vt"?"VT":String(level==null?"":level),combo:b==="unknown"?null:combo(b,level),dur:dur,trainer:trainerName(trainer)};
+}
+function isLive(){return !!LIVE.url&&LIVE.fails<3&&Date.now()-LIVE.lastOk<8000}
+
+// ---------- merge history (mirror) with real-time presses (Pi), then compute everything ----------
+function allPresses(){
+  const m=new Map();
+  for(const p of (MIRROR&&MIRROR.presses)||[]) if(p.ts) m.set(p.ts,norm(p.ts,p.button,p.level,p.duration_ms,p.trainer,p.intensity));
+  for(const p of FULL.presses) if(p.ts) m.set(p.ts,norm(p.ts,p.button,p.level,p.dur,p.trainer,p.intensity));
+  for(const p of LIVE.presses.values()) m.set(p.ts,p);
+  const list=[...m.values()].filter(p=>p.t_ms!=null).sort((a,b)=>a.t_ms-b.t_ms);
+  let prevC=null; const counted=[];
+  for(const p of list){p.gap=null;p.in_burst=false;if(!p.unknown){if(prevC)p.gap=(p.t_ms-prevC.t_ms)/1000;prevC=p;counted.push(p)}}
+  const bursts=[]; let cur=[];
+  for(const p of counted){if(cur.length&&(p.t_ms-cur[cur.length-1].t_ms)/1000<=BURST_GAP_S)cur.push(p);else{if(cur.length>=2)bursts.push(cur);cur=[p]}}
+  if(cur.length>=2)bursts.push(cur);
+  for(const b of bursts)for(const p of b)p.in_burst=true;
+  return {list,counted,bursts};
+}
+function compute(){
+  const all=allPresses();
+  // per intensity per day (whole history, ignores the filter)
+  const idays=[...new Set(all.counted.map(p=>p.day))].sort();
+  const inten_day=idays.map(d=>{const o={day:d};for(const p of all.counted)if(p.day===d){const k=p.intensity||"Not recorded";o[k]=(o[k]||0)+1}return o});
+  const keep=p=>FILTER==="all"||p.intensity===FILTER;
+  const list=all.list.filter(keep), counted=all.counted.filter(keep);
+  // bursts recomputed within the selected mode (each counted press within 3 s of the previous counted press in that mode)
+  for(const p of counted)p.in_burst=false;
+  const bursts=[]; let cur=[];
+  const close=()=>{if(cur.length>=2){bursts.push(cur);for(const p of cur)p.in_burst=true}};
+  for(const p of counted){if(cur.length&&(p.t_ms-cur[cur.length-1].t_ms)/1000<=BURST_GAP_S)cur.push(p);else{close();cur=[p]}}
+  close();
+  const groups={}; for(const t of TRAINERS)groups[t]={};
+  for(const p of counted){(groups[p.trainer]=groups[p.trainer]||{});groups[p.trainer][p.combo]=(groups[p.trainer][p.combo]||0)+1}
+  const order=TRAINERS.concat(groups["Unknown trainer"]?["Unknown trainer"]:[]);
+  const vs={groups:order.map(t=>{const c=Object.entries(groups[t]).sort((a,b)=>b[1]-a[1]||(a[0]<b[0]?-1:1));
+    return {trainer:t,total:c.reduce((s,x)=>s+x[1],0),combos:c.map(x=>({label:x[0],count:x[1]}))}}),excluded_unknown:list.filter(p=>p.unknown).length};
+  const today=ptToday(), by={}, tb={};
+  for(const p of list){by[p.b]=(by[p.b]||0)+1;if(p.day===today)tb[p.b]=(tb[p.b]||0)+1}
+  const totals={counted:counted.length,unknown:vs.excluded_unknown,by_button:by,today_by_button:tb};
+  const days=[...new Set(counted.map(p=>p.day))].sort();
+  const per_day=days.map(d=>{const c=counted.filter(p=>p.day===d), bt={}, mix={};
+    for(const p of c){bt[p.trainer]=(bt[p.trainer]||0)+1;mix[p.combo]=(mix[p.combo]||0)+1}
+    const bd=bursts.filter(b=>b[0].day===d);
+    return {day:d,counted:c.length,by_trainer:bt,mix:mix,bursts:bd.length,burst_presses:bd.reduce((s,b)=>s+b.length,0),single_presses:c.filter(p=>!p.in_burst).length}});
+  const by_hour={Matt:new Array(24).fill(0),E:new Array(24).fill(0)};
+  for(const p of counted){(by_hour[p.trainer]=by_hour[p.trainer]||new Array(24).fill(0))[p.hour]++}
+  const burst_list=bursts.map(b=>({start:b[0].ts,presses:b.length,span_s:(b[b.length-1].t_ms-b[0].t_ms)/1000,trainer:new Set(b.map(p=>p.trainer)).size===1?b[0].trainer:"mixed"}));
+  return {list,vs,totals,per_day,by_hour,burst_list,inten_day,all_list:all.list};
+}
+
+// ---------- status, switch ----------
+function lastUpdateMs(){return Math.max(LIVE.lastOk||0,(MIRROR&&MIRROR.status&&MIRROR.status.heartbeat_ms)||0)}
+function setK(sel,txt){const e=$(sel);if(e&&e.textContent!==txt){e.textContent=txt;e.classList.toggle("word",txt.length>5);e.classList.remove("refresh");void e.offsetWidth;e.classList.add("refresh")}}
+function renderStatus(){
+  const el=$("#piStatus"), w=$("#piWord"), sub=$("#piSub");
+  const live=isLive(), st=(MIRROR&&MIRROR.status)||{};
+  const tr=dispT(live?LIVE.trainer:(st.trainer_now||"")), md=live?LIVE.mode:(st.mode_now||"");
+  setK("#kWhoV",tr||"Not set");
+  const ks=$("#kWhoS"); const mh=md?'<span class="sw" style="--c:'+(MODEVAR[md]||"var(--unknown)")+'"></span>'+esc(md):"&nbsp;";
+  if(ks&&ks.dataset.h!==mh){ks.dataset.h=mh;ks.innerHTML=mh}
+  sub.className="s";
+  if(live){
+    const lg=LIVE.logger||{}, stale=lg.age==null||lg.age>30;
+    el.className="kpi status is-live"; w.textContent="Live";
+    if(stale){sub.textContent="Logger not reporting";sub.className="s warn"}
+    else if(lg.synced===false){sub.textContent="Pi clock not synced";sub.className="s warn"}
+    else sub.textContent="Updated "+ago(Date.now()-LIVE.lastOk);
+  }else{
+    const t=lastUpdateMs();
+    if(!t){el.className="kpi status";w.textContent="Checking";sub.textContent="Looking for the Pi";}
+    else{el.className="kpi status is-off";w.textContent="Offline";
+      sub.textContent="Last update "+ago(Date.now()-t);}
+  }
+  renderSwitch();
+}
+const NOMSG={dataset:{},set textContent(v){},get textContent(){return ""}};
+function renderSwitch(){
+  if(!$("#trainerBar")&&!$("#modeBar"))return;   // view-only public page: no switches
+  const live=isLive(), cur=dispT(live?LIVE.trainer:((MIRROR&&MIRROR.status&&MIRROR.status.trainer_now)||""));
+  const n=$("#trainerNow"); if(n){n.textContent=cur||"not set"; n.className=cur?"":"none";}
+  document.querySelectorAll(".tbtn").forEach(b=>{const on=!!cur&&b.dataset.trainer===cur;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);b.disabled=!live||LIVE.busy});
+  const msg=$("#trainerMsg");
+  if(!live&&!msg.dataset.keep) msg.textContent="The switch works while the Pi is Live. It was last set to "+(cur||"nobody")+".";
+  else if(live&&msg.textContent.startsWith("The switch works")) msg.textContent="";
+  const curM=live?LIVE.mode:((MIRROR&&MIRROR.status&&MIRROR.status.mode_now)||"");
+  if($("#modeNow"))$("#modeNow").textContent=curM||"-";
+  const modeOk=live&&!!LIVE.mode;   // older Pi software has no intensity setting yet
+  document.querySelectorAll(".mbtn").forEach(b=>{const on=!!curM&&b.dataset.mode===curM;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);b.disabled=!modeOk||LIVE.busy});
+  const mm=$("#modeMsg");
+  if(!live) mm.textContent="Works while the Pi is Live."+(curM?" Last set to "+curM+".":"");
+  else if(!modeOk) mm.textContent="Available after the Pi software update (installs when the Pi is back on home Wi-Fi).";
+  else if(mm.textContent.startsWith("Works while")||mm.textContent.startsWith("Available after")) mm.textContent="";
+}
+document.querySelectorAll(".mbtn").forEach(b=>b.addEventListener("click",async()=>{
+  if(!isLive()||LIVE.busy)return;
+  const name=b.dataset.mode, msg=$("#modeMsg"); LIVE.busy=true; msg.textContent="Saving "+name+"..."; renderSwitch();
+  const t0=performance.now();
+  try{
+    const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch(LIVE.url+"/api/mode",{method:"POST",headers:postHeaders(),body:JSON.stringify({mode:name}),signal:ctl.signal,cache:"no-store"});
+    clearTimeout(to); const j=await r.json();
+    if(r.ok&&j.ok){LIVE.mode=j.mode;msg.textContent="Saved: "+j.mode+" ("+Math.round(performance.now()-t0)+" ms).";}
+    else msg.textContent="Not saved: "+(j.reason||r.status);
+  }catch(e){msg.textContent="Could not reach the Pi. Try again.";}
+  LIVE.busy=false; renderSwitch();
+}));
+// Intensity tabs on the Matt vs E card: filter the comparison, totals, feed, charts and the trend charts.
+document.querySelectorAll(".vsint button").forEach(b=>b.addEventListener("click",()=>{
+  FILTER=b.dataset.f; document.querySelectorAll(".vsint button").forEach(x=>x.classList.toggle("on",x===b));
+  if(window.__trends)window.__trends.setIntensity(FILTER); renderAll(true);
+  // short ease-out fade so the change of filter reads as one update (theme.css .refresh, 220 ms)
+  document.querySelectorAll("#secToday,#vsGrid,#feed,.chart canvas").forEach(e=>{e.classList.remove("refresh");void e.offsetWidth;e.classList.add("refresh")});
+}));
+try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>renderAll(true))}catch(e){}
+document.querySelectorAll(".tbtn").forEach(b=>b.addEventListener("click",async()=>{
+  if(!isLive()||LIVE.busy)return;
+  const name=b.dataset.trainer, msg=$("#trainerMsg"); LIVE.busy=true; msg.dataset.keep=""; msg.textContent="Saving "+name+"..."; renderSwitch();
+  const t0=performance.now();
+  try{
+    const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch(LIVE.url+"/api/trainer",{method:"POST",headers:postHeaders(),body:JSON.stringify({trainer:storedT(name)}),signal:ctl.signal,cache:"no-store"});
+    clearTimeout(to); const j=await r.json();
+    if(r.ok&&j.ok){LIVE.trainer=dispT(j.trainer);msg.textContent="Saved: "+dispT(j.trainer)+" is training ("+Math.round(performance.now()-t0)+" ms).";}
+    else msg.textContent="Not saved: "+(j.reason||r.status);
+  }catch(e){msg.textContent="Could not reach the Pi. Try again.";}
+  LIVE.busy=false; renderSwitch();
+}));
+
+// ---------- panels ----------
+function renderVs(j){
+  const g=$("#vsGrid"); const sig=JSON.stringify(j.groups);
+  if(g.__vsig!==sig){
+    g.__vsig=sig; g.innerHTML="";
+    for(let grp of j.groups){ grp=Object.assign({},grp,{trainer:dispT(grp.trainer)});
+      const cls=grp.trainer==="Matt"?"matt":grp.trainer==="E"?"te":"untagged";
+      const d=document.createElement("div"); d.className="vsg "+cls;
+      d.innerHTML='<h3><span>'+esc(grp.trainer)+'</span><small>'+grp.total+' press'+(grp.total===1?"":"es")+'</small></h3><div class="vsbars"></div>';
+      g.appendChild(d);
+      const c="var(--"+(cls==="untagged"?"unknown":cls)+")";
+      ECLTrends.hbars(d.querySelector(".vsbars"),grp.combos.map(x=>({label:x.label,value:x.count})),{hi:c,base:c,topN:5,key:"vs-"+grp.trainer,reserve:44,empty:"No presses tagged yet."});
+    }
+  }
+  $("#vsNote").textContent=(j.excluded_unknown?j.excluded_unknown+" unknown frame"+(j.excluded_unknown===1?"":"s")+" left out. ":"")+
+    (j.groups.some(x=>x.trainer==="Unknown trainer")?"\"Unknown trainer\": logged before anyone was picked.":"");
+}
+function renderTotals(t){
+  for(const b of ["smooth","bumpy","side","vt","unknown"]){
+    const el=$("#t-"+b); el.querySelector(".n").textContent=t.by_button[b]||0;
+    if(b!=="unknown") el.querySelector(".t").textContent=(t.today_by_button[b]||0);
+  }
+  // one day of data: Today and All time are the same, so show one column
+  const same=["smooth","bumpy","side","vt"].every(b=>(t.by_button[b]||0)===(t.today_by_button[b]||0));
+  document.querySelectorAll('.btab [data-col="today"]').forEach(e=>e.hidden=same);
+  const th=document.querySelector('.btab th[data-col="all"]'); if(th)th.textContent=same?"Presses":"All time";
+  const tu=t.today_by_button.unknown||0, frames=t.counted+t.unknown;
+  $("#unkTake").textContent=t.unknown?"unknown frames, "+Math.round(t.unknown/Math.max(1,frames)*100)+"% of "+frames+" radio frames":"None so far";
+}
+function renderToday(C){
+  const d=window.ECLTrends?ECLTrends.today(C.list,"all",BURST_GAP_S):{Matt:0,E:0,total:0,bursts:0,inBurst:0,pct:null};
+  $("#fMatt").textContent=d.Matt; $("#fTe").textContent=d.E;
+  const lab=FILTER==="all"?"":(FILTER||"no recorded")+" mode only";
+  const last=C.list.filter(p=>!p.unknown).slice(-1)[0];
+  const lastTxt=last?"Last press "+fmtPT(last.t_ms,last.day===ptToday()?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No presses yet";
+  setK("#kTodayV",String(d.total)); setK("#kTodayS",lab||lastTxt);
+  setK("#kBurstV",d.pct!=null?d.pct+"%":"-"); setK("#kBurstS",d.total?d.inBurst+" of "+d.total+" presses":"None yet");
+  const un=d.total-d.Matt-d.E; $("#todayNote").textContent=un>0?un+" with no trainer picked":"";
+}
+function fmtGap(g){return g<120?g.toFixed(1)+" s":(g<7200?Math.round(g/60)+" min":(g/3600).toFixed(1)+" h")}
+function feedRow(p){
+  const b=p.b, li=document.createElement("li"); if(p.unknown)li.className="unk";
+  li.dataset.ts=p.ts;
+  li.style.setProperty("--c",COLORS[b]||COLORS.unknown);
+  const name=p.unknown?"Unknown frame":(b==="vt"?"Vibrate (V/T, any button)":b[0].toUpperCase()+b.slice(1));
+  const who=p.trainer!=="Unknown trainer"?p.trainer:"";
+  const lvl=p.unknown?"?":(b==="vt"?"VT":(p.level||"-"));
+  li.innerHTML='<span class="time">'+esc(p.ts.slice(11,19))+'<small>'+esc(p.ts.slice(5,10).replace("-","/"))+'</small></span>'+
+    '<span class="what"><span class="btn">'+name+'</span>'+(who?'<span class="tag">'+esc(who)+'</span>':'')+'<span class="tag mode" style="--c:'+(MODEVAR[p.intensity]||"var(--unknown)")+'">'+esc(p.intensity||"mode not recorded")+'</span>'+(p.in_burst?'<span class="tag burst">burst</span>':'')+'</span>'+
+    '<span class="lvl">'+esc(lvl)+'</span>'+
+    '<span class="sub"><span><b>held</b> '+(p.dur!=null&&p.dur!==""?esc(p.dur):"?")+' ms</span>'+
+    (!p.unknown&&p.gap!=null?'<span><b>gap</b> '+fmtGap(p.gap)+'</span>':'')+(p.unknown?'<span>not counted</span>':'')+'</span>';
+  return li;
+}
+let lastFeedKey="", feedSeen=null, feedFilter=null;
+function renderFeed(list){
+  const shown=list.slice(-200).reverse(), key=FILTER+shown.map(p=>p.ts+p.in_burst+p.intensity).join("|");
+  if(key===lastFeedKey)return; lastFeedKey=key;
+  const f=$("#feed"); f.innerHTML=""; $("#empty").style.display=shown.length?"none":"";
+  const mark=feedSeen&&feedFilter===FILTER;   // only rows that arrived since the last draw fade in; not on first load or a filter change
+  for(const p of shown){const li=feedRow(p);if(mark&&!feedSeen.has(p.ts))li.classList.add("new");f.appendChild(li)}
+  feedSeen=new Set(shown.map(p=>p.ts)); feedFilter=FILTER;
+}
+
+// ---------- bar charts (shared ECLTrends.hbars: sorted totals, value at the bar end) ----------
+const colorOfCombo=k=>{const b=k.toLowerCase().startsWith("vibr")?"vt":k.toLowerCase().split(" ")[0];return COLORS[b]||col("unknown")};
+function renderMix(C){
+  if(!window.ECLTrends)return;
+  const tot={};for(const p of C.list)if(!p.unknown&&p.combo)tot[p.combo]=(tot[p.combo]||0)+1;
+  const combos=Object.keys(tot).sort((a,b)=>tot[b]-tot[a]), all=combos.reduce((s,k)=>s+tot[k],0);
+  ECLTrends.hbars($("#mixBars"),combos.map(k=>({label:k,value:tot[k],color:colorOfCombo(k)})),{topN:5,key:"mix",reserve:44});
+  $("#mixUnit").textContent=combos.length?combos[0]+" is used most ("+tot[combos[0]]+" of "+all+")":""; $("#mixUnit").title="Presses for each button and dial level"+(combos.length>5?". Top 5 shown, use All "+combos.length+" for the rest.":"");
+  const it={};for(const x of C.inten_day)for(const k of MODES.concat(["Not recorded"]))it[k]=(it[k]||0)+(x[k]||0);
+  const iks=MODES.concat(it["Not recorded"]?["Not recorded"]:[]), itot=iks.reduce((s,k)=>s+(it[k]||0),0);
+  ECLTrends.hbars($("#intenBars"),iks.map(k=>({label:k,value:it[k]||0,color:ICOLORS[k]})),{reserve:44});
+  const topI=iks.slice().sort((a,b)=>(it[b]||0)-(it[a]||0))[0];
+  $("#intenUnit").textContent=topI&&it[topI]?topI+" is used most ("+it[topI]+" of "+itot+")":""; $("#intenUnit").title="All modes, whatever the filter above says";
+}
+let TRENDS=null;
+function renderAll(force){
+  const C=compute(); renderVs(C.vs); renderTotals(C.totals); renderToday(C); renderFeed(C.list); renderMix(C); renderStatus(); if(window.__monSync)window.__monSync();
+  if(window.ECLTrends){
+    if(!TRENDS)TRENDS=window.__trends=ECLTrends.mount($("#trendSec"),{externalIntensity:true});
+    TRENDS.setIntensity("all"); TRENDS.update(C.list,BURST_GAP_S);
+  const lab=FILTER==="all"?"All modes":FILTER===""?"Not recorded":FILTER;
+  if($("#filterNow"))$("#filterNow").textContent=lab;
+  document.querySelectorAll('.vsint button[data-f=""]').forEach(b=>b.hidden=!C.all_list.some(p=>!p.unknown&&!p.intensity));
+  document.querySelectorAll("[data-modelabel]").forEach(e=>e.textContent=FILTER==="all"?"":" ("+lab+" mode)");
+  }
+}
+let rT=null;window.addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(()=>renderAll(true),150)});
+setInterval(renderStatus,1000);
+
+// ---------- data loading ----------
+async function loadMirror(){
+  try{
+    const r=await fetch("data.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok)throw new Error(r.status);
+    MIRROR=await r.json(); lastMirror=Date.now();
+    const u=(MIRROR.status&&MIRROR.status.tunnel_url)||"";
+    if(u&&u!==LIVE.url){LIVE.url=u;LIVE.seq=0;LIVE.fails=0;LIVE.presses.clear();}
+    if(!u&&LIVE.url&&!isLive()){LIVE.url="";}
+    renderAll();
+  }catch(e){renderStatus();}
+}
+async function poll(){
+  if(!LIVE.url){setTimeout(poll,2000);return}
+  const url=LIVE.url, t0=performance.now();
+  try{
+    const ctl=new AbortController(); const to=setTimeout(()=>ctl.abort(),5000);
+    const r=await fetch(url+"/api/live?since="+LIVE.seq,{cache:"no-store",signal:ctl.signal}); clearTimeout(to);
+    if(!r.ok)throw new Error(r.status);
+    const j=await r.json(); if(url!==LIVE.url)throw new Error("url changed");
+    if(j.seq<LIVE.seq){LIVE.seq=0;LIVE.presses.clear();}            // the Pi dashboard restarted
+    let added=false;
+    for(const p of j.presses||[]){if(p.cal||!p.ts)continue;LIVE.presses.set(p.ts,norm(p.ts,p.button,p.level,p.dur,p.trainer,p.intensity));added=true}
+    const wasLive=isLive();
+    LIVE.seq=Math.max(LIVE.seq,j.seq||0); LIVE.trainer=dispT(j.trainer_now||""); LIVE.mode=j.mode_now||""; LIVE.logger=j.logger||null;
+    LIVE.rtt=Math.round(performance.now()-t0); LIVE.fails=0; LIVE.lastOk=Date.now();
+    if(added||!wasLive)renderAll(); else renderStatus();
+    if(!wasLive&&isLive())loadFull();
+    setTimeout(poll,POLL_MS);
+  }catch(e){
+    LIVE.fails++; renderStatus();
+    setTimeout(poll,LIVE.fails<3?POLL_MS:3000);
+  }
+}
+async function loadFull(){
+  if(!isLive())return;
+  try{
+    const r=await fetch(LIVE.url+"/api/presses",{cache:"no-store"}); if(!r.ok)return;
+    const j=await r.json();
+    if(Array.isArray(j.presses)&&(j.presses.length!==FULL.presses.length)){FULL.presses=j.presses;renderAll()}
+    FULL.at=Date.now();
+  }catch(e){}
+}
+setInterval(loadFull,60000);
+// System health: from the Pi directly when live, else the last synced health.json
+async function loadHealth(){
+  let H=null, src="";
+  if(isLive()){try{const r=await fetch(LIVE.url+"/api/health",{cache:"no-store"});if(r.ok){H=await r.json();src="live from the Pi"}}catch(e){}}
+  if(!H){try{const r=await fetch("health.json?t="+Date.now(),{cache:"no-store"});if(r.ok){H=await r.json();src="last synced copy"}}catch(e){}}
+  if(window.ECLHealth&&H){ECLHealth.render($("#healthSec"),H);$("#healthHint").textContent=src}
+  else if(!H) $("#healthSec").innerHTML='<div class="vsnote">No health data synced yet.</div>';
+}
+loadMirror().then(()=>{poll();setTimeout(loadHealth,1500)});
+setInterval(loadHealth,60000);
+// history refresh: every 60 s while live (trends already include live presses), every 10 s while offline (finds a new tunnel URL)
+setInterval(()=>{if(!isLive()||Date.now()-lastMirror>60000)loadMirror()},10000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadMirror();}});
+// spreadsheet link: shown only once the Pi has published barrett-log.xlsx to this site
+async function checkSheet(){
+  try{const r=await fetch("barrett-log.xlsx",{method:"HEAD",cache:"no-store"});const ok=r.ok;
+    $("#dlSheet").hidden=!ok;
+    const lm=r.headers.get("last-modified");
+    $("#dlSheetNote").textContent=ok&&lm?"updated "+new Date(lm).toLocaleString("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" PT":"";
+  }catch(e){$("#dlSheet").hidden=true}
+}
+checkSheet(); setInterval(checkSheet,300000);
+</script>
+<script>
+// ---------- v2: Live / History tabs, theme button, view-only public mode, live monitor ----------
+(function(){
+"use strict";
+const KEY=window.ECLKEY||"";
+window.postHeaders=function(){const h={"Content-Type":"application/json"};if(KEY)h["X-ECL-Key"]=KEY;return h};
+
+// Live / History
+function view(){const h=(location.hash||"").replace("#","").toLowerCase();return h==="history"?"history":"live"}
+function applyView(){
+  const v=view();document.body.dataset.view=v;
+  document.querySelectorAll(".pagetabs a").forEach(a=>{if(a.dataset.tab===v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  window.scrollTo(0,0);
+  setTimeout(()=>window.dispatchEvent(new Event("resize")),30);
+}
+window.addEventListener("hashchange",applyView);applyView();
+// theme: dark by default
+const tb=document.getElementById("themeBtn");
+function themeLabel(){const light=document.documentElement.getAttribute("data-theme")==="light";tb.textContent=light?"Dark theme":"Light theme";tb.setAttribute("aria-pressed",light)}
+tb.addEventListener("click",()=>{const light=document.documentElement.getAttribute("data-theme")==="light";
+  if(light)document.documentElement.removeAttribute("data-theme");else document.documentElement.setAttribute("data-theme","light");
+  try{localStorage.setItem("ecl_theme",light?"dark":"light")}catch(e){}
+  themeLabel();if(typeof renderAll==="function")renderAll(true);if(typeof loadHealth==="function")loadHealth();});
+themeLabel();
+// public view: health collapsed behind a toggle; with the key it starts open
+const hd=document.getElementById("healthDetails");if(hd)hd.open=!!KEY;
+// live monitor: polls the small /api/levels endpoint through the tunnel
+let MON=null,monSeen=new Set();
+function monSync(){
+  if(!window.ECLLive)return;
+  const base=LIVE.url||null;
+  if(!MON)MON=ECLLive.mount(document.getElementById("liveMon"),{source:"poll",base:base});
+  else MON.setSource("poll",base);
+  // mark presses on the strip from the merged list (includes live presses from /api/live)
+  const all=allPresses().list;
+  for(const p of all){if(p.t_ms!=null)MON.press({ts:p.ts,button:p.b,level:p.level,t_epoch:p.t_ms/1000})}
+}
+window.__monSync=monSync;monSync();setInterval(monSync,5000);
+})();
+</script>
+</body>
+</html>
