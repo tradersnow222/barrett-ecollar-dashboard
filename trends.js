@@ -33,7 +33,19 @@ const CSS=`
 .hr.top .hv{color:var(--ink,#1c1b19)}
 .hb-empty{font-size:14px;color:var(--ink-3,#6b6862);padding:24px 0}
 .hmore{margin-top:8px;font:inherit;font-size:13px;color:var(--ink-2,#4e4c47);background:transparent;border:1px solid var(--rule,#dcd8cf);border-radius:8px;padding:4px 12px;min-height:30px;cursor:pointer}
-@media (prefers-reduced-motion:reduce){.hbar{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.hbar{transition:none}}
+.td-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px 40px;margin-top:24px;max-width:900px}
+@media(min-width:640px){.td-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.td-col{min-width:0}
+.td-head{display:flex;align-items:baseline;gap:8px;font-size:17px;font-weight:600;padding-bottom:6px;border-bottom:2px solid var(--pc)}
+.td-head small{margin-inline-start:auto;font-size:14px;font-weight:400;color:var(--ink-2,#4e4c47)}
+.td-col.matt{--pc:var(--matt,#56b4e9)}.td-col.te{--pc:var(--te,#ff9a5c)}
+.td-used{margin:10px 0 0;font-size:14px;color:var(--ink-2,#4e4c47)}
+.td-sub{margin:18px 0 0;font-size:13px;font-weight:400;color:var(--ink-3,#6b6862)}
+.td-hb{margin-top:8px}
+.td-none{padding:12px 0}
+@media(min-width:640px){.td-grid.one{grid-template-columns:minmax(0,1fr);max-width:560px}}
+.td-idle{margin:16px 0 0;font-size:14px;color:var(--ink-3,#6b6862)}`;
 function addCss(){if(document.getElementById("tr-css"))return;const s=document.createElement("style");s.id="tr-css";s.textContent=CSS;document.head.appendChild(s)}
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const FALLBACK={matt:"#0072b2",te:"#c45500",combined:"#6b6862",smooth:"#009e73",bumpy:"#e69f00",side:"#cc79a7",vt:"#56b4e9",
@@ -114,6 +126,65 @@ function groupsOf(P){
     return {unit:"day",groups:days.map(d=>{const r=P.filter(p=>p.day===d);return {start:r[0].t_ms,end:r[r.length-1].t_ms,rows:r}})};
   }
   return {unit:"session",groups:sess};
+}
+
+// ---------- Today: dial level and button used, one column per trainer ----------
+// list: the page's press list (already filtered by collar mode if the page has a filter). Only counted presses of today (Pacific).
+// For each trainer: a short line saying which dial levels were used, a dial-level bar chart in dial order (1 to 7, V/T) and a button bar chart.
+// Each trainer's bars are scaled to that trainer's own busiest level or button.
+const LEVELS=["1","2","3","4","5","6","7","VT"];
+const lvlLabel=l=>l==="VT"?"V/T":"Level "+l;
+function todayByTrainer(list){
+  const d=ptToday(),out={};
+  for(const t of TRAINERS)out[t]={total:0,levels:{},buttons:{}};
+  for(const p of normalize(list)){
+    if(p.day!==d)continue;
+    const o=out[p.trainer];if(!o)continue;
+    o.total++;
+    const l=p.b==="vt"?"VT":(p.level||"?");
+    o.levels[l]=(o.levels[l]||0)+1;o.buttons[p.b]=(o.buttons[p.b]||0)+1;
+  }
+  return out;
+}
+function usedText(o){
+  const all=Object.keys(o.levels);
+  const ls=LEVELS.filter(l=>all.includes(l)).concat(all.filter(l=>!LEVELS.includes(l)));
+  const names=ls.map(l=>l==="VT"?"V/T":l);
+  if(!names.length)return "";
+  const top=Object.entries(o.levels).sort((a,b)=>b[1]-a[1])[0];
+  const list=names.length===1?names[0]:names.slice(0,-1).join(", ")+" and "+names[names.length-1];
+  return "Dial "+(names.length===1?"":"levels ")+list+" used"+(names.length>1?", most "+(top[0]==="VT"?"V/T":"level "+top[0])+" ("+top[1]+")":"");
+}
+function levelCols(el,list){
+  addCss();
+  const T=todayByTrainer(list),sig=JSON.stringify(T);
+  if(el.__lsig===sig)return;el.__lsig=sig;
+  const allLv=[...new Set(TRAINERS.flatMap(t=>Object.keys(T[t].levels)))];
+  const rows=LEVELS.filter(l=>allLv.includes(l)).concat(allLv.filter(l=>!LEVELS.includes(l)));
+  // each trainer's bars are scaled to that trainer's own busiest level (or button), so a trainer with few presses still reads clearly
+  const mxOf=(t,k)=>Math.max(1,...Object.values(T[t][k]));
+  const block=(title,items,mx,t)=>{
+    const c=color(t==="Matt"?"matt":"te");
+    let h='<h4 class="td-sub">'+title+'</h4>';
+    if(!T[t].total)return h+'<div class="hb-empty td-none">No presses today</div>';
+    h+='<div class="hb td-hb" style="--r:44px">';
+    for(const r of items.filter(r=>title!=="Button"||r.value))h+='<div class="hr'+(r.value?"":" zero")+'" style="--f:'+(r.value/mx).toFixed(3)+';--c:'+c+'"><span class="hl">'+esc(r.label)+'</span><span class="ht"><i class="hbar"></i><b class="hv">'+r.value+'</b></span></div>';
+    return h+'</div>';
+  };
+  const active=TRAINERS.filter(t=>T[t].total>0), idle=TRAINERS.filter(t=>!T[t].total);
+  let h='<div class="td-grid'+(active.length===1?" one":"")+'">';
+  for(const t of active){
+    const cls=t==="Matt"?"matt":"te";
+    h+='<div class="td-col '+cls+'"><div class="td-head"><span class="sw" style="--c:var(--'+cls+')"></span>'+esc(t)+'<small>'+T[t].total+' press'+(T[t].total===1?"":"es")+'</small></div>'+
+      '<p class="td-used">'+esc(usedText(T[t]))+'</p>'+
+      block("Dial level",rows.map(l=>({label:lvlLabel(l),value:T[t].levels[l]||0})),mxOf(t,"levels"),t)+
+      block("Button",BUTTONS.map(b=>({label:BN[b],value:T[t].buttons[b]||0})),mxOf(t,"buttons"),t)+
+      '</div>';
+  }
+  if(!active.length)h+='<div class="td-col"><div class="hb-empty td-none">No presses today</div></div>';
+  h+='</div>';
+  if(active.length&&idle.length)h+='<p class="td-idle">'+idle.map(esc).join(" and ")+': no presses today</p>';
+  el.innerHTML=h+'</div>';
 }
 
 function mount(el,opts){
@@ -233,5 +304,5 @@ function mount(el,opts){
     get trainer(){return WHO}
   };
 }
-window.ECLTrends={mount:mount,today:today,color:color,hbars:hbars,niceTicks:niceTicks};
+window.ECLTrends={mount:mount,today:today,levelCols:levelCols,todayByTrainer:todayByTrainer,color:color,hbars:hbars,niceTicks:niceTicks};
 })();
