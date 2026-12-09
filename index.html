@@ -72,19 +72,7 @@ if(!(window.ECLKEY||"")){document.querySelectorAll(".ctl-set").forEach(e=>e.remo
 
 <section class="sec" id="secToday" aria-labelledby="hToday">
   <h2 id="hToday">Today<span data-modelabel></span></h2>
-  <div class="figs two">
-    <div class="fig matt"><div class="v" id="fMatt">0</div><div class="k"><span class="sw" style="--c:var(--matt)"></span>Matt</div></div>
-    <div class="fig te"><div class="v" id="fTe">0</div><div class="k"><span class="sw" style="--c:var(--te)"></span>E</div></div>
-  </div>
-  <table class="btab" aria-label="Presses by button">
-    <thead><tr><th>Button</th><th data-col="today">Today</th><th data-col="all">All time</th></tr></thead>
-    <tbody>
-      <tr id="t-smooth"><td><span class="sw" style="--c:var(--smooth)"></span>Smooth</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
-      <tr id="t-bumpy"><td><span class="sw" style="--c:var(--bumpy)"></span>Bumpy</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
-      <tr id="t-side"><td><span class="sw" style="--c:var(--side)"></span>Side</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
-      <tr id="t-vt"><td><span class="sw" style="--c:var(--vt)"></span>V/T</td><td data-col="today" class="t">0</td><td data-col="all" class="n">0</td></tr>
-    </tbody>
-  </table>
+  <div id="todayLevels"></div>
   <p class="note" id="todayNote"></p>
 </section>
 
@@ -341,7 +329,7 @@ function renderVs(j){
 }
 function renderTotals(t){
   for(const b of ["smooth","bumpy","side","vt","unknown"]){
-    const el=$("#t-"+b); el.querySelector(".n").textContent=t.by_button[b]||0;
+    const el=$("#t-"+b); if(!el)continue; el.querySelector(".n").textContent=t.by_button[b]||0;
     if(b!=="unknown") el.querySelector(".t").textContent=(t.today_by_button[b]||0);
   }
   // one day of data: Today and All time are the same, so show one column
@@ -353,13 +341,14 @@ function renderTotals(t){
 }
 function renderToday(C){
   const d=window.ECLTrends?ECLTrends.today(C.list,"all",BURST_GAP_S):{Matt:0,E:0,total:0,bursts:0,inBurst:0,pct:null};
-  $("#fMatt").textContent=d.Matt; $("#fTe").textContent=d.E;
+  if($("#fMatt"))$("#fMatt").textContent=d.Matt; if($("#fTe"))$("#fTe").textContent=d.E;
   const lab=FILTER==="all"?"":(FILTER||"no recorded")+" mode only";
   const last=C.list.filter(p=>!p.unknown).slice(-1)[0];
   const lastTxt=last?"Last press "+fmtPT(last.t_ms,last.day===ptToday()?{hour:"numeric",minute:"2-digit"}:{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"No presses yet";
   setK("#kTodayV",String(d.total)); setK("#kTodayS",lab||lastTxt);
   setK("#kBurstV",d.pct!=null?d.pct+"%":"-"); setK("#kBurstS",d.total?d.inBurst+" of "+d.total+" presses":"None yet");
   const un=d.total-d.Matt-d.E; $("#todayNote").textContent=un>0?un+" with no trainer picked":"";
+  if(window.ECLTrends&&ECLTrends.levelCols&&$("#todayLevels"))ECLTrends.levelCols($("#todayLevels"),C.list);
 }
 function fmtGap(g){return g<120?g.toFixed(1)+" s":(g<7200?Math.round(g/60)+" min":(g/3600).toFixed(1)+" h")}
 function feedRow(p){
