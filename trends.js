@@ -34,18 +34,22 @@ const CSS=`
 .hb-empty{font-size:14px;color:var(--ink-3,#6b6862);padding:24px 0}
 .hmore{margin-top:8px;font:inherit;font-size:13px;color:var(--ink-2,#4e4c47);background:transparent;border:1px solid var(--rule,#dcd8cf);border-radius:8px;padding:4px 12px;min-height:30px;cursor:pointer}
 @media (prefers-reduced-motion:reduce){.hbar{transition:none}}
-.td-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:24px 40px;margin-top:24px;max-width:900px}
-@media(min-width:640px){.td-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.td-col{min-width:0}
-.td-head{display:flex;align-items:baseline;gap:8px;font-size:17px;font-weight:600;padding-bottom:6px;border-bottom:2px solid var(--pc)}
-.td-head small{margin-inline-start:auto;font-size:14px;font-weight:400;color:var(--ink-2,#4e4c47)}
-.td-col.matt{--pc:var(--matt,#56b4e9)}.td-col.te{--pc:var(--te,#ff9a5c)}
-.td-used{margin:10px 0 0;font-size:14px;color:var(--ink-2,#4e4c47)}
-.td-sub{margin:18px 0 0;font-size:13px;font-weight:400;color:var(--ink-3,#6b6862)}
-.td-hb{margin-top:8px}
-.td-none{padding:12px 0}
-@media(min-width:640px){.td-grid.one{grid-template-columns:minmax(0,1fr);max-width:560px}}
-.td-idle{margin:16px 0 0;font-size:14px;color:var(--ink-3,#6b6862)}`;
+.td-dials{display:grid;grid-template-columns:minmax(0,1fr);gap:8px 32px;margin-top:12px;max-width:760px}
+@media(min-width:600px){.td-dials{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.td-d{min-width:0;display:flex;justify-content:center}
+.td-dial{width:100%;max-width:400px;height:auto;display:block}
+.td-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:6px;font-size:13px;color:var(--ink-2,#4e4c47)}
+.td-lg{display:inline-flex;align-items:center;gap:6px}
+.td-sep{width:1px;height:14px;background:var(--rule,#dcd8cf)}
+.td-tl{margin-top:26px;max-width:900px}
+.td-tl h4{margin:0 0 4px;font-size:15px;font-weight:600}
+.td-time{width:100%;height:auto;display:block}
+.td-segwrap{display:flex;justify-content:flex-start;margin-top:12px}
+.td-seg{display:inline-flex}
+.td-seg button{min-width:88px}
+.td-zoomh{margin-top:18px}
+.td-cnt-in{fill:#10151b}
+:root[data-theme="light"] .td-cnt-in{fill:#fffdf9}`;
 function addCss(){if(document.getElementById("tr-css"))return;const s=document.createElement("style");s.id="tr-css";s.textContent=CSS;document.head.appendChild(s)}
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const FALLBACK={matt:"#0072b2",te:"#c45500",combined:"#6b6862",smooth:"#009e73",bumpy:"#e69f00",side:"#cc79a7",vt:"#56b4e9",
@@ -128,63 +132,192 @@ function groupsOf(P){
   return {unit:"session",groups:sess};
 }
 
-// ---------- Today: dial level and button used, one column per trainer ----------
+// ---------- Today: one dial per trainer, shaped like the remote's dial, plus a day timeline ----------
 // list: the page's press list (already filtered by collar mode if the page has a filter). Only counted presses of today (Pacific).
-// For each trainer: a short line saying which dial levels were used, a dial-level bar chart in dial order (1 to 7, V/T) and a button bar chart.
-// Each trainer's bars are scaled to that trainer's own busiest level or button.
+// Dial: 7 fixed sectors in dial order (level 1 lower left to level 7 lower right). Each sector grows outward with how often that level
+// was used and is split by button (Smooth, Bumpy, Side), stacked from the inside. V/T has no dial level, so it sits in the gap at the bottom.
+// Timeline: 24 h from midnight, one mark per press in the button's shape and color, row = dial level (1 at the bottom, 7 at the top).
 const LEVELS=["1","2","3","4","5","6","7","VT"];
-const lvlLabel=l=>l==="VT"?"V/T":"Level "+l;
-function todayByTrainer(list){
+const SHP={smooth:"circle",bumpy:"diamond",side:"square",vt:"tri"};
+function todayByTrainer(list,range){
   const d=ptToday(),out={};
-  for(const t of TRAINERS)out[t]={total:0,levels:{},buttons:{}};
+  for(const t of TRAINERS)out[t]={total:0,levels:{},buttons:{},lb:{},presses:[]};
   for(const p of normalize(list)){
-    if(p.day!==d)continue;
+    if(range!=="all"&&p.day!==d)continue;
     const o=out[p.trainer];if(!o)continue;
-    o.total++;
+    o.total++;o.presses.push(p);
     const l=p.b==="vt"?"VT":(p.level||"?");
     o.levels[l]=(o.levels[l]||0)+1;o.buttons[p.b]=(o.buttons[p.b]||0)+1;
+    (o.lb[l]=o.lb[l]||{});o.lb[l][p.b]=(o.lb[l][p.b]||0)+1;
   }
   return out;
 }
-function usedText(o){
-  const all=Object.keys(o.levels);
-  const ls=LEVELS.filter(l=>all.includes(l)).concat(all.filter(l=>!LEVELS.includes(l)));
-  const names=ls.map(l=>l==="VT"?"V/T":l);
-  if(!names.length)return "";
-  const top=Object.entries(o.levels).sort((a,b)=>b[1]-a[1])[0];
-  const list=names.length===1?names[0]:names.slice(0,-1).join(", ")+" and "+names[names.length-1];
-  return "Dial "+(names.length===1?"":"levels ")+list+" used"+(names.length>1?", most "+(top[0]==="VT"?"V/T":"level "+top[0])+" ("+top[1]+")":"");
+const D2R=Math.PI/180;
+function pol(cx,cy,r,deg){const a=deg*D2R;return [cx+r*Math.sin(a),cy-r*Math.cos(a)]}
+function sectorPath(cx,cy,r0,r1,a0,a1){
+  const p=(r,a)=>pol(cx,cy,r,a).map(v=>v.toFixed(2)).join(" ");
+  return "M"+p(r0,a0)+" L"+p(r1,a0)+" A"+r1+" "+r1+" 0 0 1 "+p(r1,a1)+" L"+p(r0,a1)+" A"+r0+" "+r0+" 0 0 0 "+p(r0,a0)+" Z";
 }
+function svgShape(kind,x,y,r,fill,extra){
+  x=+x.toFixed(1);y=+y.toFixed(1);const st=' fill="'+fill+'"'+(extra||"");
+  if(kind==="diamond")return '<path d="M'+x+' '+(y-r-1)+' L'+(x+r+1)+' '+y+' L'+x+' '+(y+r+1)+' L'+(x-r-1)+' '+y+' Z"'+st+'/>';
+  if(kind==="square")return '<rect x="'+(x-r+.5)+'" y="'+(y-r+.5)+'" width="'+(2*r-1)+'" height="'+(2*r-1)+'"'+st+'/>';
+  if(kind==="tri")return '<path d="M'+x+' '+(y-r)+' L'+(x+r+1)+' '+(y+r)+' L'+(x-r-1)+' '+(y+r)+' Z"'+st+'/>';
+  return '<circle cx="'+x+'" cy="'+y+'" r="'+r+'"'+st+'/>';
+}
+const BTN3=["smooth","bumpy","side"];
+let RANGE_WORD="today";
+function dialSvg(t,o,maxSeg){
+  const W=410,H=356,cx=205,cy=178,R0=66,RMAX=112,GAP=3,START=-135,SPAN=270,N=7,step=SPAN/N;
+  const cls=t==="Matt"?"matt":"te",ink=color("ink"),ink2=color("ink-2"),ink3=color("ink-3"),rule=color("rule"),track=color("rule-2");
+  const empty=!o.total;
+  let s='<svg class="td-dial" viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+esc(t)+': '+(empty?"no presses today":o.total+" presses by dial level and button")+'">';
+  // knob outline in the middle, with the trainer
+  s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(R0-8)+'" fill="none" stroke="'+rule+'" stroke-width="1.5"/>';
+  s+='<circle cx="'+cx+'" cy="'+(cy-R0+16)+'" r="3.5" fill="'+color(cls)+'"/>';
+  s+='<text x="'+cx+'" y="'+(cy-8)+'" text-anchor="middle" fill="'+ink+'" font-size="16" font-weight="600" '+FONT+'>'+esc(t)+'</text>';
+  if(empty)s+='<text x="'+cx+'" y="'+(cy+16)+'" text-anchor="middle" fill="'+ink3+'" font-size="13" '+FONT+'>No presses '+(RANGE_WORD)+'</text>';
+  else{
+    s+='<text x="'+cx+'" y="'+(cy+22)+'" text-anchor="middle" fill="'+ink+'" font-size="34" font-weight="500" '+MONO+'>'+o.total+'</text>';
+    s+='<text x="'+cx+'" y="'+(cy+40)+'" text-anchor="middle" fill="'+ink3+'" font-size="12" '+FONT+'>press'+(o.total===1?"":"es")+'</text>';
+  }
+  for(let i=0;i<N;i++){
+    const lv=String(i+1),a0=START+i*step+GAP/2,a1=START+(i+1)*step-GAP/2,am=(a0+a1)/2;
+    const cnt=o.levels[lv]||0;
+    // faint full-length track so every dial position is visible, even when unused
+    s+='<path d="'+sectorPath(cx,cy,R0,RMAX,a0,a1)+'" fill="'+track+'"/>';
+    if(cnt>0){
+      const len=(RMAX-R0)*cnt/maxSeg;let r=R0;
+      for(const b of BTN3){
+        const v=(o.lb[lv]||{})[b]||0;if(!v)continue;
+        const r1=r+len*v/cnt;
+        s+='<path d="'+sectorPath(cx,cy,r,r1,a0,a1)+'" fill="'+color(b)+'"><title>Level '+lv+', '+BN[b]+': '+v+'</title></path>';
+        r=r1;
+      }
+    }
+    // tick and level number outside the ring
+    const q0=pol(cx,cy,RMAX+3,am),q1=pol(cx,cy,RMAX+8,am),ql=pol(cx,cy,RMAX+20,am);
+    s+='<line x1="'+q0[0].toFixed(1)+'" y1="'+q0[1].toFixed(1)+'" x2="'+q1[0].toFixed(1)+'" y2="'+q1[1].toFixed(1)+'" stroke="'+ink3+'" stroke-width="1"/>';
+    s+='<text x="'+ql[0].toFixed(1)+'" y="'+(ql[1]+6).toFixed(1)+'" text-anchor="middle" fill="'+(cnt?ink:ink3)+'" font-size="17" font-weight="'+(cnt?"600":"400")+'" '+MONO+'>'+lv+'</text>';
+    if(cnt>0){const qc=pol(cx,cy,RMAX+58,am);   // count outside the ring, past the level number
+      s+='<text x="'+qc[0].toFixed(1)+'" y="'+(qc[1]+4).toFixed(1)+'" text-anchor="middle" fill="'+ink2+'" font-size="12" '+MONO+'>'+cnt+'</text>'}
+  }
+  // V/T marker in the bottom gap
+  const vt=o.levels.VT||0,vy=cy+R0+34;
+  s+='<g>'+svgShape("tri",cx-26,vy-4,5,vt?color("vt"):"none",vt?"":' stroke="'+ink3+'" stroke-width="1.2"')+
+     '<text x="'+(cx-14)+'" y="'+vy+'" fill="'+(vt?ink2:ink3)+'" font-size="13" '+FONT+'>V/T '+vt+'</text></g>';
+  return s+'</svg>';
+}
+const PT_HM=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",hour:"numeric",minute:"numeric",second:"numeric",hourCycle:"h23"});
+function secOfDay(ms){const parts=PT_HM.formatToParts(new Date(ms));const g=k=>+((parts.find(p=>p.type===k)||{}).value||0);return g("hour")*3600+g("minute")*60+g("second")}
+const hLabel=h=>{h=((h%24)+24)%24;return h===0?"12 AM":h===12?"12 PM":h<12?h+" AM":(h-12)+" PM"};
+const mLabel=m=>{const h=Math.floor(m/60)%24,mm=Math.round(m%60);return (h%12===0?12:h%12)+":"+String(mm).padStart(2,"0")+" "+(h<12?"AM":"PM")};
+// Today: 24 h strip from midnight to midnight, one mark per press (shape and color = button, size = dial level, outline = trainer),
+// row = dial level. Under it, the same marks zoomed to the active hours so a short session is readable.
+function timelineSvg(T,W){
+  const rows=["7","6","5","4","3","2","1","VT"];
+  const ink2=color("ink-2"),ink3=color("ink-3"),rule=color("rule"),grid=color("rule-2");
+  const all=TRAINERS.flatMap(t=>T[t].presses.map(p=>({p,t})));
+  const secs=all.map(x=>secOfDay(x.p.t_ms));
+  // zoom window: from 15 min before the first press to 15 min after the last, snapped to 15 min, at least 1 h
+  let z0=Math.floor((Math.min(...secs)-900)/900)*900,z1=Math.ceil((Math.max(...secs)+900)/900)*900;
+  z0=Math.max(0,z0);z1=Math.min(86400,z1);
+  while(z1-z0<3600){if(z0>=900)z0-=900;else z1+=900}
+  const draw=(H,top,bot,X,ticks,label)=>{
+    const pad={l:58,r:14},rh=(H-top-bot)/rows.length,Y=l=>top+rh*(rows.indexOf(l)+.5);
+    let s="";
+    rows.forEach(l=>{const y=Y(l);
+      s+='<line x1="'+pad.l+'" x2="'+(W-pad.r)+'" y1="'+y.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="'+grid+'" stroke-width="1"/>';
+      s+='<text x="'+(pad.l-10)+'" y="'+(y+4).toFixed(1)+'" text-anchor="end" fill="'+ink3+'" font-size="12" '+FONT+'>'+(l==="VT"?"V/T":"Level "+l)+'</text>'});
+    ticks.forEach(([x,txt,anc])=>{
+      s+='<line x1="'+x.toFixed(1)+'" x2="'+x.toFixed(1)+'" y1="'+(H-bot)+'" y2="'+(H-bot+4)+'" stroke="'+rule+'"/>';
+      s+='<text x="'+x.toFixed(1)+'" y="'+(H-7)+'" text-anchor="'+anc+'" fill="'+ink3+'" font-size="12" '+FONT+'>'+txt+'</text>'});
+    s+='<line x1="'+pad.l+'" x2="'+(W-pad.r)+'" y1="'+(H-bot)+'" y2="'+(H-bot)+'" stroke="'+rule+'"/>';
+    // place marks; when marks in one level row would overlap, nudge them apart vertically (beeswarm) inside the row
+    const placed=[];
+    for(const {p,t} of all){
+      const l=p.b==="vt"?"VT":p.level,lv=parseInt(l,10),r=l==="VT"?4.5:2.6+(isNaN(lv)?0:lv)*0.55;
+      const x=X(secOfDay(p.t_ms));if(x<pad.l-1||x>W-pad.r+1)continue;
+      placed.push({p,t,l:rows.includes(l)?l:"VT",x,r});
+    }
+    const lim=Math.max(0,rh/2-5.5);
+    for(const row of rows){
+      const m=placed.filter(q=>q.l===row).sort((a,b)=>a.x-b.x),done=[];
+      for(const q of m){
+        let best=0;
+        for(let k=0;k<40;k++){
+          const cand=k===0?0:(k%2?1:-1)*Math.ceil(k/2)*4.5;if(Math.abs(cand)>lim)continue;
+          const hit=done.some(o=>Math.hypot(o.x-q.x,(o.dy||0)-cand)<o.r+q.r+1.2);
+          if(!hit){best=cand;break}
+        }
+        q.dy=best;done.push(q);
+      }
+    }
+    for(const q of placed){
+      s+='<g>'+svgShape(SHP[q.p.b]||"circle",q.x,Y(q.l)+q.dy,q.r,color(q.p.b),' stroke="'+color(q.t==="Matt"?"matt":"te")+'" stroke-width="1.4" opacity=".9"')+'<title>'+esc(q.t)+", "+tm(q.p.t_ms)+", "+BN[q.p.b]+(q.l==="VT"?"":", level "+q.l)+'</title></g>';
+    }
+    return s;
+  };
+  const pad={l:58,r:14},pw=W-pad.l-pad.r;
+  // full day
+  const H1=196,X1=s=>pad.l+pw*s/86400,t1=[];
+  const step=W<520?6:3;
+  for(let h=0;h<=24;h+=step)t1.push([X1(h*3600),hLabel(h),h===0?"start":h===24?"end":"middle"]);
+  let s='<svg class="td-time" viewBox="0 0 '+W+' '+H1+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Presses through the day, by dial level">'+draw(H1,12,26,X1,t1)+'</svg>';
+  // zoomed to the active hours
+  const H2=300,zs=z0,zl=z1-z0,X2=s=>pad.l+pw*(s-zs)/zl,t2=[];
+  const spanMin=(z1-z0)/60,narrow=W<520,stepMin=narrow?(spanMin<=90?30:60):(spanMin<=75?15:spanMin<=150?30:60);
+  for(let m=z0/60;m<=z1/60+1e-9;m+=stepMin)t2.push([X2(m*60),mLabel(m),m===z0/60?"start":m>=z1/60-1e-9?"end":"middle"]);
+  // mark the zoomed span on the full-day strip
+  const bx0=X1(z0),bx1=X1(z1);
+  s=s.replace('</svg>','<rect x="'+bx0.toFixed(1)+'" y="6" width="'+Math.max(2,bx1-bx0).toFixed(1)+'" height="'+(H1-26-6)+'" fill="none" stroke="'+ink3+'" stroke-width="1" opacity=".55"/></svg>');
+  s+='<h4 class="td-sub td-zoomh">Zoomed to '+mLabel(z0/60)+" to "+mLabel(z1/60)+'</h4>';
+  s+='<svg class="td-time" viewBox="0 0 '+W+' '+H2+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Presses zoomed to the active hours, by dial level">'+draw(H2,12,26,X2,t2)+'</svg>';
+  return s;
+}
+// All time: presses per day, one column per day stacked by trainer (Matt blue, E vermillion)
+function perDaySvg(T,W){
+  const days=[...new Set(TRAINERS.flatMap(t=>T[t].presses.map(p=>p.day)))].sort();
+  const H=220,pad={l:44,r:10,t:22,b:30},pw=W-pad.l-pad.r,ph=H-pad.t-pad.b;
+  const cols=days.map(d=>{const c={};for(const t of TRAINERS)c[t]=T[t].presses.filter(p=>p.day===d).length;return {d,c,total:c.Matt+c.E}});
+  const ticks=niceTicks(Math.max(1,...cols.map(c=>c.total))),hi=ticks[ticks.length-1];
+  const Y=v=>pad.t+ph*(1-v/hi),ink=color("ink"),ink2=color("ink-2"),ink3=color("ink-3");
+  const n=Math.max(1,cols.length),cw=pw/n,bw=Math.min(64,Math.max(8,cw*0.5));
+  let s='<svg class="td-time" viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Presses per day by trainer">';
+  for(const t of ticks){const y=Y(t).toFixed(1);
+    s+='<line x1="'+pad.l+'" x2="'+(W-pad.r)+'" y1="'+y+'" y2="'+y+'" stroke="'+color(t===0?"rule":"rule-2")+'" stroke-width="1"/><text x="'+(pad.l-8)+'" y="'+(Y(t)+4).toFixed(1)+'" text-anchor="end" fill="'+ink3+'" font-size="12" '+FONT+'>'+t+'</text>'}
+  const every=Math.max(1,Math.ceil(64/cw));
+  cols.forEach((c,i)=>{
+    const cx=pad.l+cw*(i+.5);let y0=0;
+    for(const t of ["E","Matt"]){const v=c.c[t];if(!v)continue;const y=Y(y0+v);
+      s+='<rect x="'+(cx-bw/2).toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(1,Y(y0)-y).toFixed(1)+'" fill="'+color(t==="Matt"?"matt":"te")+'"><title>'+dy(Date.parse(c.d+"T12:00:00-08:00"))+", "+t+": "+v+'</title></rect>';y0+=v}
+    s+='<text x="'+cx.toFixed(1)+'" y="'+(Y(c.total)-6).toFixed(1)+'" text-anchor="middle" fill="'+ink2+'" font-size="12" '+MONO+'>'+c.total+'</text>';
+    if(i%every===0)s+='<text x="'+cx.toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle" fill="'+ink3+'" font-size="12" '+FONT+'>'+dy(Date.parse(c.d+"T12:00:00-08:00"))+'</text>';
+  });
+  return s+'</svg>';
+}
+let TD_RANGE="today";
 function levelCols(el,list){
   addCss();
-  const T=todayByTrainer(list),sig=JSON.stringify(T);
-  if(el.__lsig===sig)return;el.__lsig=sig;
-  const allLv=[...new Set(TRAINERS.flatMap(t=>Object.keys(T[t].levels)))];
-  const rows=LEVELS.filter(l=>allLv.includes(l)).concat(allLv.filter(l=>!LEVELS.includes(l)));
-  // each trainer's bars are scaled to that trainer's own busiest level (or button), so a trainer with few presses still reads clearly
-  const mxOf=(t,k)=>Math.max(1,...Object.values(T[t][k]));
-  const block=(title,items,mx,t)=>{
-    const c=color(t==="Matt"?"matt":"te");
-    let h='<h4 class="td-sub">'+title+'</h4>';
-    if(!T[t].total)return h+'<div class="hb-empty td-none">No presses today</div>';
-    h+='<div class="hb td-hb" style="--r:44px">';
-    for(const r of items.filter(r=>title!=="Button"||r.value))h+='<div class="hr'+(r.value?"":" zero")+'" style="--f:'+(r.value/mx).toFixed(3)+';--c:'+c+'"><span class="hl">'+esc(r.label)+'</span><span class="ht"><i class="hbar"></i><b class="hv">'+r.value+'</b></span></div>';
-    return h+'</div>';
-  };
-  const active=TRAINERS.filter(t=>T[t].total>0), idle=TRAINERS.filter(t=>!T[t].total);
-  let h='<div class="td-grid'+(active.length===1?" one":"")+'">';
-  for(const t of active){
-    const cls=t==="Matt"?"matt":"te";
-    h+='<div class="td-col '+cls+'"><div class="td-head"><span class="sw" style="--c:var(--'+cls+')"></span>'+esc(t)+'<small>'+T[t].total+' press'+(T[t].total===1?"":"es")+'</small></div>'+
-      '<p class="td-used">'+esc(usedText(T[t]))+'</p>'+
-      block("Dial level",rows.map(l=>({label:lvlLabel(l),value:T[t].levels[l]||0})),mxOf(t,"levels"),t)+
-      block("Button",BUTTONS.map(b=>({label:BN[b],value:T[t].buttons[b]||0})),mxOf(t,"buttons"),t)+
-      '</div>';
+  el.__list=list;
+  const T=todayByTrainer(list,TD_RANGE);RANGE_WORD=TD_RANGE==="all"?"yet":"today";
+  const wpx=Math.round(el.clientWidth||640);
+  const sig=JSON.stringify([TD_RANGE,TRAINERS.map(t=>[T[t].total,T[t].lb,T[t].presses.length]),wpx,color("smooth"),color("matt")]);
+  if(el.__sig2===sig&&el.querySelector(".td-seg"))return;el.__sig2=sig;
+  const maxSeg=Math.max(1,...TRAINERS.flatMap(t=>["1","2","3","4","5","6","7"].map(l=>T[t].levels[l]||0)));
+  const used=BUTTONS.filter(b=>TRAINERS.some(t=>T[t].buttons[b]));
+  const seg='<div class="td-segwrap"><div class="seg small td-seg" role="group" aria-label="Time range"><button type="button" data-r="today"'+(TD_RANGE==="today"?' class="on" aria-pressed="true"':' aria-pressed="false"')+'>Today</button><button type="button" data-r="all"'+(TD_RANGE==="all"?' class="on" aria-pressed="true"':' aria-pressed="false"')+'>All time</button></div></div>';
+  let h=seg+'<div class="td-dials">'+TRAINERS.map(t=>'<div class="td-d">'+dialSvg(t,T[t],maxSeg)+'</div>').join("")+'</div>';
+  h+='<div class="td-legend">'+BUTTONS.filter(b=>used.includes(b)).map(b=>'<span class="td-lg"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">'+svgShape(SHP[b],7,7,4.5,color(b))+'</svg>'+BN[b]+'</span>').join("")+
+    '<span class="td-sep"></span>'+TRAINERS.map(t=>'<span class="td-lg"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="'+color(t==="Matt"?"matt":"te")+'" stroke-width="1.6"/></svg>'+esc(t)+"</span>").join("")+'</div>';
+  const W=Math.max(300,Math.min(900,wpx));
+  if(TD_RANGE==="today"){
+    if(TRAINERS.some(t=>T[t].total))h+='<div class="td-tl"><h4 class="td-sub">Through the day</h4>'+timelineSvg(T,W)+'</div>';
+  }else{
+    h+='<div class="td-tl"><h4 class="td-sub">Presses per day</h4>'+perDaySvg(T,W)+'</div>';
   }
-  if(!active.length)h+='<div class="td-col"><div class="hb-empty td-none">No presses today</div></div>';
-  h+='</div>';
-  if(active.length&&idle.length)h+='<p class="td-idle">'+idle.map(esc).join(" and ")+': no presses today</p>';
-  el.innerHTML=h+'</div>';
+  el.innerHTML=h;
+  el.querySelector(".td-seg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.dataset.r===TD_RANGE)return;TD_RANGE=b.dataset.r;el.__sig2=null;levelCols(el,el.__list)});
 }
 
 function mount(el,opts){
