@@ -8,6 +8,7 @@
   color-scheme:dark;
   --paper:#0f1318; --raise:#161c23; --ink:#e8eef5; --ink-2:#b9c5d1; --ink-3:#93a3b3; --rule:#2a3644; --rule-2:#1e2833;
   --matt:#56b4e9; --te:#ff9a5c; --combined:#93a3b3;
+  --dial-matt:#6cc46a; --dial-te:#3fc9c9;   /* Today dials and their titles: Matt green, E turquoise */
   --puppy:#a9a3e6; --regular:#bfb6f2; --stubborn:#d8ceff;
   --smooth:#2fbf8f; --bumpy:#e8a92a; --side:#d98cb7; --vt:#7ac4ee; --unknown:#8d99a6;
   --ok:#4cc38a; --warn:#e0b04a; --bad:#ff8a80;
@@ -153,6 +154,7 @@ footer.foot{font-size:13px;color:var(--ink-3);margin-top:36px;padding-top:16px;b
   color-scheme:light;
   --paper:#f6f4ef; --raise:#fffdf9; --ink:#1c1b19; --ink-2:#4e4c47; --ink-3:#6b6862; --rule:#dcd8cf; --rule-2:#ebe8e1;
   --matt:#0072b2; --te:#a34700; --combined:#6b6862;
+  --dial-matt:#2e8b3a; --dial-te:#0b8a8f;
   --puppy:#6a63ad; --regular:#5b3f9a; --stubborn:#33006b;
   --smooth:#007a59; --bumpy:#8a6200; --side:#9c4f7e; --vt:#1f6f99; --unknown:#6f6c66;
   --ok:#00734f; --warn:#8a5a00; --bad:#b3261e;

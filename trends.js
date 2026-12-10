@@ -38,7 +38,7 @@ const CSS=`
 @media(min-width:600px){.td-dials{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .td-d{min-width:0;display:flex;flex-direction:column;align-items:center}
 .td-title{margin:18px 0 0;font-size:40px;line-height:1.1;font-weight:600;letter-spacing:-.02em}
-.td-title.matt{color:var(--matt,#56b4e9)}.td-title.te{color:var(--te,#ff9a5c)}
+.td-title.matt{color:var(--dial-matt,#6cc46a)}.td-title.te{color:var(--dial-te,#3fc9c9)}
 @media(min-width:600px){.td-title{font-size:48px}}
 .td-dial{width:100%;max-width:400px;height:auto;display:block}
 .td-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:6px;font-size:13px;color:var(--ink-2,#4e4c47)}
@@ -172,7 +172,7 @@ let RANGE_WORD="today";
 // center hub points at the most-used level. The total sits below the hub.
 function dialSvg(t,o,maxSeg){
   const W=410,H=356,cx=205,cy=178,R0=72,R1=112,START=-135,SPAN=270,N=7,step=SPAN/N,GAP=2.2;
-  const cls=t==="Matt"?"matt":"te",hue=color(cls);
+  const hue=color(t==="Matt"?"dial-matt":"dial-te");
   const ink=color("ink"),ink2=color("ink-2"),ink3=color("ink-3"),rule=color("rule");
   const empty=!o.total;
   let s='<svg class="td-dial" viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+esc(t)+': '+(empty?"no presses "+RANGE_WORD:o.total+" presses by dial level")+'">';
@@ -184,10 +184,18 @@ function dialSvg(t,o,maxSeg){
       const u=cnt/maxSeg;
       s+='<path d="'+sectorPath(cx,cy,R0,R1,a0,a1)+'" fill="'+hue+'" fill-opacity="'+(0.28+0.72*Math.pow(u,0.8)).toFixed(3)+'"><title>Level '+lv+': '+cnt+'</title></path>';
     }
-    const q0=pol(cx,cy,R1+3,am),q1=pol(cx,cy,R1+9,am),ql=pol(cx,cy,R1+22,am),qc=pol(cx,cy,R1+42,am);
+    const q0=pol(cx,cy,R1+3,am),q1=pol(cx,cy,R1+8,am),ql=pol(cx,cy,R1+19,am);
     s+='<line x1="'+q0[0].toFixed(1)+'" y1="'+q0[1].toFixed(1)+'" x2="'+q1[0].toFixed(1)+'" y2="'+q1[1].toFixed(1)+'" stroke="'+ink3+'" stroke-width="1.2"/>';
     s+='<text x="'+ql[0].toFixed(1)+'" y="'+(ql[1]+6).toFixed(1)+'" text-anchor="middle" fill="'+(cnt?ink:ink3)+'" font-size="17" font-weight="'+(cnt?"600":"400")+'" '+MONO+'>'+lv+'</text>';
-    if(cnt>0)s+='<text x="'+qc[0].toFixed(1)+'" y="'+(qc[1]+4).toFixed(1)+'" text-anchor="middle" fill="'+ink2+'" font-size="12" '+MONO+'>'+cnt+'</text>';
+    // share of this trainer's presses in the current view (Today or All time), whole percent; hidden when it rounds to 0.
+    // It starts just outside the level number and grows outward along the same radial line, so it never overlaps the number.
+    const pct=o.total?Math.round(cnt/o.total*100):0;
+    if(pct>0){
+      const rr=R1+30,qc=pol(cx,cy,rr,am),sx=Math.sin(am*D2R),cyy=-Math.cos(am*D2R);
+      const anc=sx>0.35?"start":sx<-0.35?"end":"middle";
+      const dy=anc!=="middle"?4:(cyy<0?0:9);
+      s+='<text class="td-pct" x="'+qc[0].toFixed(1)+'" y="'+(qc[1]+dy).toFixed(1)+'" text-anchor="'+anc+'" fill="'+ink2+'" font-size="12" '+MONO+'>'+pct+'%</text>';
+    }
   }
   if(!empty){
     let best=1,bv=-1;
